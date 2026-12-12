@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contacts iPhone vers Proximus</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#5d6676; --accent:#5c2d91; --ok:#1e7a46; --err:#b3261e; --line:#e3e6eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); line-height:1.5; }
+  main { max-width:720px; margin:40px auto; padding:0 20px; }
+  h1 { font-size:1.6rem; margin:0 0 6px; }
+  .sub { color:var(--muted); margin:0 0 28px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:22px 24px; margin-bottom:18px; }
+  .step { display:flex; gap:14px; }
+  .num { flex:0 0 32px; height:32px; border-radius:50%; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:600; }
+  .step h2 { font-size:1.05rem; margin:4px 0 6px; }
+  .step p, .step li { color:var(--muted); margin:4px 0; }
+  .step ol { padding-left:20px; margin:6px 0; }
+  #drop { margin-top:12px; border:2px dashed #b9bfca; border-radius:10px; padding:34px 16px; text-align:center; cursor:pointer; transition:.15s; color:var(--muted); }
+  #drop.over { border-color:var(--accent); background:#f3eefa; color:var(--ink); }
+  #drop strong { color:var(--ink); }
+  button { font:inherit; font-weight:600; border:0; border-radius:8px; padding:12px 20px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { background:#c5c9d1; cursor:default; }
+  #result { margin-top:12px; }
+  .ok { color:var(--ok); font-weight:600; }
+  .err { color:var(--err); font-weight:600; }
+  .small { font-size:.88rem; color:var(--muted); }
+  footer { text-align:center; font-size:.85rem; color:var(--muted); margin:26px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Contacts iPhone → Proximus</h1>
+  <p class="sub">Prépare la liste des contacts de l'iPhone pour l'annuaire Proximus Call Connect.</p>
+ 
+  <div class="card step">
+    <div class="num">1</div>
+    <div>
+      <h2>Exporter les contacts de l'iPhone</h2>
+      <ol>
+        <li>Ouvrir l'app <b>Contacts</b>, toucher <b>Listes</b> en haut à gauche.</li>
+        <li>Appui long sur <b>Tous les contacts</b>, puis <b>Exporter</b>.</li>
+        <li>Envoyer le fichier sur cet ordinateur (par mail).</li>
+      </ol>
+    </div>
+  </div>
+ 
+  <div class="card step">
+    <div class="num">2</div>
+    <div style="flex:1">
+      <h2>Déposer le fichier ici</h2>
+      <div id="drop">
+        <strong>Glisser le fichier .vcf ici</strong><br>ou cliquer pour le choisir
+        <input id="file" type="file" accept=".vcf,text/vcard,text/x-vcard" hidden>
+      </div>
+      <div id="result"></div>
+    </div>
+  </div>
+ 
+  <div class="card step">
+    <div class="num">3</div>
+    <div style="flex:1">
+      <h2>Télécharger et importer sur le site Proximus</h2>
+      <p><button id="dl" disabled>Télécharger le fichier pour Proximus</button></p>
+      <ol>
+        <li>Se connecter sur <b>callconnect.proximus.be</b>.</li>
+        <li>Aller dans l'annuaire, choisir importer un csv et sélectionner le fichier téléchargé.</li>
+      </ol>
+      <p class="small">On peut importer toute la liste à chaque fois : Proximus ignore les numéros déjà présents et n'ajoute que les nouveaux.</p>
+    </div>
+  </div>
+ 
+  <footer>Le fichier est traité uniquement sur cet ordinateur : aucun contact n'est envoyé sur internet.</footer>
+</main>
+ 
+<script>
+const MAX_NAME = 50, MIN_LEN = 7;
+let csvText = null;
+ 
+const len = s => Array.from(s).length;
+const cut = (s, n) => Array.from(s).slice(0, Math.max(0, n)).join("");
+ 
+function parseVcf(text) {
+  text = text.replace(/\r\n/g, "\n").replace(/\n[ \t]/g, "");
+  const out = [];
+  for (const card of text.split("BEGIN:VCARD").slice(1)) {
+    let fn = "", n = "", org = "", tels = [];
+    for (const line of card.split("\n")) {
+      const i = line.indexOf(":"); if (i < 0) continue;
+      const key = line.slice(0, i).replace(/^item\d+\./i, "").split(";")[0].toUpperCase();
+      const val = line.slice(i + 1).replace(/\\,/g, ",").replace(/\\;/g, ";").trim();
+      if (key === "TEL") { const t = val.replace(/[^\d+]/g, ""); if (t && !tels.includes(t)) tels.push(t); }
+      else if (key === "FN") fn = val;
+      else if (key === "N") { const p = val.split(";"); n = [p[1] || "", p[0] || ""].filter(Boolean).join(" "); }
+      else if (key === "ORG") org = val.replace(/;/g, " ").trim();
+    }
+    if (tels.length) out.push({ name: fn || n || org || "Sans nom", tels });
+  }
+  return out;
+}
+ 
+function normNumber(t) {
+  if (t.startsWith("+")) return t.slice(1);
+  if (t.startsWith("00")) return t.slice(2);
+  if (t.startsWith("0")) return "32" + t.slice(1);
+  return t;
+}
+const trimEnd = s => s.replace(/[\s-]+$/, "");
+function cleanName(s) {
+  return s.replace(/"/g, "").replace(/\s*\/\s*/g, " - ").replace(/\s+/g, " ").replace(/^[\s.-]+|[\s.-]+$/g, "");
+}
+ 
+function buildRows(contacts) {
+  const rows = [], seenNum = new Set(), seenName = new Set();
+  for (const c of contacts) {
+    const base = cleanName(c.name) || "Sans nom";
+    c.tels.forEach((tel, i) => {
+      if (tel.length < MIN_LEN) return;
+      const k = normNumber(tel); if (seenNum.has(k)) return; seenNum.add(k);
+      const suf = i === 0 ? "" : ` (${i + 1})`;
+      let name = trimEnd(cut(base, MAX_NAME - len(suf))) + suf, j = 2;
+      while (seenName.has(name.toLowerCase())) {
+        const extra = `${suf} #${j++}`;
+        name = trimEnd(cut(base, MAX_NAME - len(extra))) + extra;
+      }
+      seenName.add(name.toLowerCase());
+      rows.push([name, tel]);
+    });
+  }
+  return rows;
+}
+ 
+const q = v => /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+const toCsv = rows => ["Name;Phone Number", ...rows.map(r => r.map(q).join(";"))].join("\n") + "\n";
+ 
+function handle(file) {
+  const res = document.getElementById("result"), dl = document.getElementById("dl");
+  csvText = null; dl.disabled = true;
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const contacts = parseVcf(reader.result);
+      if (!contacts.length) throw new Error("Aucun contact avec numéro trouvé. Est-ce bien le fichier .vcf exporté de l'iPhone ?");
+      const rows = buildRows(contacts);
+      csvText = toCsv(rows); dl.disabled = false;
+      res.innerHTML = `<p class="ok">✔ ${contacts.length.toLocaleString("fr-BE")} contacts lus, ${rows.length.toLocaleString("fr-BE")} numéros prêts.</p>
+        <p class="small">Fichier : ${file.name}</p>`;
+    } catch (e) { res.innerHTML = `<p class="err">${e.message}</p>`; }
+  };
+  reader.onerror = () => res.innerHTML = `<p class="err">Impossible de lire ce fichier.</p>`;
+  reader.readAsText(file, "utf-8");
+}
+ 
+const drop = document.getElementById("drop"), input = document.getElementById("file");
+drop.onclick = () => input.click();
+input.onchange = () => handle(input.files[0]);
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => handle(e.dataTransfer.files[0]));
+ 
+document.getElementById("dl").onclick = () => {
+  if (!csvText) return;
+  const d = new Date(), stamp = d.toISOString().slice(0, 10);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csvText], { type: "text/csv;charset=utf-8" }));
+  a.download = `contacts proximus ${stamp}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+};
+</script>
+</body>
+</html>
+ 
